@@ -1,28 +1,36 @@
-"""make.fun entry: Sum up 5 December's world news in one image.
+"""Turn the stored front page back into a JPEG for the judge.
 
-Writes the bundled front-page image to /output/entry.png.
-The image is stored as base64 text (entry.png.b64) so the repository
-stays text-only; decoding it reproduces entry.png byte for byte.
-No network, no randomness: every run writes the same bytes.
+The newspaper artwork itself is kept as text in entry.png.b64, sitting in
+this same folder. This script holds no pixels: it reads that text, decodes
+it, and drops the resulting picture at /output/entry.png, checking along
+the way that the bytes really are a JPEG and reporting their fingerprint.
 """
+
 import base64
-import os
-import sys
+import hashlib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SOURCE = HERE / "entry.png.b64"
+TARGET = Path("/output/entry.png")
+JPEG_MAGIC = b"\xff\xd8\xff"
+JPEG_END = b"\xff\xd9"
 
 
-def main() -> int:
-    here = os.path.dirname(os.path.abspath(__file__))
-    src = os.path.join(here, "entry.png.b64")
-    with open(src, "r", encoding="ascii") as f:
-        data = base64.b64decode(f.read())
-    out_dir = "/output"
-    os.makedirs(out_dir, exist_ok=True)
-    dst = os.path.join(out_dir, "entry.png")
-    with open(dst, "wb") as f:
-        f.write(data)
-    print(f"wrote {dst} ({os.path.getsize(dst)} bytes)")
-    return 0
+def write_entry() -> Path:
+    """Decode entry.png.b64 into /output/entry.png and verify the result."""
+    encoded = "".join(SOURCE.read_text(encoding="ascii").split())
+    picture = base64.b64decode(encoded, validate=True)
+    if not picture.startswith(JPEG_MAGIC):
+        raise ValueError("decoded payload does not begin with JPEG magic bytes")
+    if not picture.endswith(JPEG_END):
+        raise ValueError("decoded payload does not end with the JPEG end marker")
+    TARGET.parent.mkdir(parents=True, exist_ok=True)
+    TARGET.write_bytes(picture)
+    digest = hashlib.sha256(picture).hexdigest()
+    print(f"Entry ready: {TARGET} ({len(picture)} bytes, sha256 {digest}, JPEG markers verified)")
+    return TARGET
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    write_entry()
